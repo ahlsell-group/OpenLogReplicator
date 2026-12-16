@@ -1,0 +1,12 @@
+description = "MODIFY (c DEFAULT ...) and (c NOT NULL) column by column until SYS.COL$ rows migrate, then DML on the table"
+tags = ["ddl"]
+tables = ["OLRT_DDLMIG.T"]
+logminer_dict = "redo"
+
+# cluster key of a migrated dictionary row (fork .16, CORE-3048)
+fixed_in = ["olrt/olr:local*", "olrt/olr:2.0.0-ahlsell.16*"]
+
+[known_issue]
+run = "OBJ# of a migrated SYS.COL$ row is read as NULL: ERROR 50002 at the next dictionary commit"
+diff = "OLR stops with ERROR 50002 at the DDL: later transactions are missing"
+replay = "OLR stops with ERROR 50002 at the DDL: later changes are missing"

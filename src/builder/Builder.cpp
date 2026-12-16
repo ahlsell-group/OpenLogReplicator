@@ -1512,6 +1512,16 @@ namespace OpenLogReplicator {
                                                        std::to_string(table->columns.size()) + " < " + std::to_string(column) + ", xid: " +
                                                        lastXid.toString() + ", offset: " + redoLogRecord2p->fileOffset.toString());
 
+                            // The cluster key of a dictionary table (OBJ# of SYS.COL$) is stored once per cluster block, so a row piece never carries
+                            // it, only the supplemental log does. When the row migrates (insert + overwrite row piece) that counts for the before
+                            // image only. Dictionary updates leave the cluster key alone, so the after image has the same value.
+                            if (DbTable::isSystemTable(table->options) && column < table->cluCols &&
+                                    values[column][+Format::VALUE_TYPE::BEFORE] != nullptr &&
+                                    values[column][+Format::VALUE_TYPE::AFTER] == nullptr) {
+                                values[column][+Format::VALUE_TYPE::AFTER] = values[column][+Format::VALUE_TYPE::BEFORE];
+                                sizes[column][+Format::VALUE_TYPE::AFTER] = sizes[column][+Format::VALUE_TYPE::BEFORE];
+                            }
+
                             if (!table->columns[column]->nullable &&
                                 values[column][+Format::VALUE_TYPE::BEFORE] != nullptr &&
                                 values[column][+Format::VALUE_TYPE::AFTER] != nullptr &&
