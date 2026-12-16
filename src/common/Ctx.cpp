@@ -367,10 +367,29 @@ namespace OpenLogReplicator {
         {
             t->contextSet(Thread::CONTEXT::MUTEX, Thread::REASON::CTX_NOTHING_TO_SWAP);
             std::unique_lock const lck(memoryMtx);
-            ret = memoryChunksSwap == 0 || (memoryChunksAllocated - memoryChunksFree < memoryChunksSwap);
+            // The parser has to wait when only reserved chunks are left. With a large reserve that comes before the swap threshold: start
+            // swapping some chunks earlier, otherwise nothing would free memory and wontSwap() stops with "out of memory"
+            const uint64_t reserved = std::min(reservedMemoryChunks(false), memoryChunksMax);
+            const uint64_t usable = memoryChunksMax - reserved;
+            const uint64_t margin = std::max<uint64_t>(2, usable / 8);
+            const uint64_t limit = std::min(memoryChunksSwap, usable > margin ? usable - margin : 1);
+            ret = memoryChunksSwap == 0 || (memoryChunksAllocated - memoryChunksFree < limit);
         }
         t->contextSet(Thread::CONTEXT::CPU);
         return ret;
+    }
+
+    // Chunks the other modules must leave: what the read and write buffer lack to their minimum and, unless the chunk is for swapped data read
+    // back, the unswap buffer. The caller holds memoryMtx.
+    uint64_t Ctx::reservedMemoryChunks(bool swap) const {
+        uint64_t reservedChunks = 0;
+        if (memoryModulesAllocated[static_cast<uint>(MEMORY::READER)] < memoryChunksReadBufferMin)
+            reservedChunks += memoryChunksReadBufferMin - memoryModulesAllocated[static_cast<uint>(MEMORY::READER)];
+        if (memoryModulesAllocated[static_cast<uint>(MEMORY::BUILDER)] < memoryChunksWriteBufferMin)
+            reservedChunks += memoryChunksWriteBufferMin - memoryModulesAllocated[static_cast<uint>(MEMORY::BUILDER)];
+        if (!swap)
+            reservedChunks += memoryChunksUnswapBufferMin;
+        return reservedChunks;
     }
 
     uint64_t Ctx::getMemoryHWM() const {
@@ -415,27 +434,20 @@ namespace OpenLogReplicator {
         {
             std::unique_lock lck(memoryMtx);
             while (true) {
-                if (module == MEMORY::READER) {
-                    if (memoryModulesAllocated[static_cast<uint>(MEMORY::READER)] < memoryChunksReadBufferMin)
-                        break;
-                } else if (module == MEMORY::BUILDER) {
-                    if (memoryModulesAllocated[static_cast<uint>(MEMORY::BUILDER)] < memoryChunksWriteBufferMin)
-                        break;
-                }
+                // A module below its minimum takes from the reserve, all others have to leave it untouched
+                const bool fromReserve =
+                        (module == MEMORY::READER && memoryModulesAllocated[static_cast<uint>(MEMORY::READER)] < memoryChunksReadBufferMin) ||
+                        (module == MEMORY::BUILDER && memoryModulesAllocated[static_cast<uint>(MEMORY::BUILDER)] < memoryChunksWriteBufferMin);
+                const uint64_t reservedChunks = fromReserve ? 0 : reservedMemoryChunks(swap);
 
-                uint64_t reservedChunks = 0;
-                if (memoryModulesAllocated[static_cast<uint>(MEMORY::READER)] < memoryChunksReadBufferMin)
-                    reservedChunks += memoryChunksReadBufferMin - memoryModulesAllocated[static_cast<uint>(MEMORY::READER)];
-                if (memoryModulesAllocated[static_cast<uint>(MEMORY::BUILDER)] < memoryChunksWriteBufferMin)
-                    reservedChunks += memoryChunksWriteBufferMin - memoryModulesAllocated[static_cast<uint>(MEMORY::BUILDER)];
-                if (!swap)
-                    reservedChunks += memoryChunksUnswapBufferMin;
-
-                if (module != MEMORY::BUILDER || memoryModulesAllocated[static_cast<uint>(MEMORY::BUILDER)] < memoryChunksWriteBufferMax) {
+                if (fromReserve || module != MEMORY::BUILDER ||
+                        memoryModulesAllocated[static_cast<uint>(MEMORY::BUILDER)] < memoryChunksWriteBufferMax) {
                     if (memoryChunksFree > reservedChunks)
                         break;
 
-                    if (memoryChunksAllocated < memoryChunksMax) {
+                    // The reserve may be in chunks not allocated yet: the pool starts with min-mb and grows up to max-mb
+                    if (memoryChunksAllocated < memoryChunksMax &&
+                            memoryChunksFree + (memoryChunksMax - memoryChunksAllocated) > reservedChunks) {
                         t->contextSet(Thread::CONTEXT::OS, Thread::REASON::OS);
                         memoryChunks[memoryChunksFree] = static_cast<uint8_t*>(aligned_alloc(MEMORY_ALIGNMENT, MEMORY_CHUNK_SIZE));
                         t->contextSet(Thread::CONTEXT::MEM, Thread::REASON::MEM);

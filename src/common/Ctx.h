@@ -607,6 +607,7 @@ namespace OpenLogReplicator {
                         uint64_t memoryUnswapBufferMinMb, uint64_t memoryWriteBufferMaxMb, uint64_t memoryWriteBufferMinMb);
         void wakeAllOutOfMemory();
         [[nodiscard]] bool nothingToSwap(Thread* t) const;
+        [[nodiscard]] uint64_t reservedMemoryChunks(bool swap) const;
         [[nodiscard]] uint64_t getMemoryHWM() const;
         [[nodiscard]] uint64_t getAllocatedMemory() const;
         [[nodiscard]] uint64_t getSwapMemory(Thread* t) const;
