@@ -1,0 +1,12 @@
+description = "Swapped transaction with a write buffer reserve above min-mb and a quarter of max-mb: swapping starts before the parser waits"
+tags = ["txn", "volume", "memory"]
+tables = ["OLRT_SWPRES.T"]
+olr_memory = { "min-mb" = 32, "max-mb" = 128, "write-buffer-min-mb" = 48, "write-buffer-max-mb" = 64, "swap-path" = "work" }
+
+# the swap threshold takes the reserved buffers into account (fork .17, CORE-3045)
+fixed_in = ["olrt/olr:local*", "olrt/olr:2.0.0-ahlsell.17*"]
+
+[known_issue]
+run = "the parser waits for memory below the swap threshold: ERROR 10017 out of memory"
+diff = "OLR stops with ERROR 10017 before the transaction is sent"
+replay = "OLR stops with ERROR 10017 before the transaction is sent"

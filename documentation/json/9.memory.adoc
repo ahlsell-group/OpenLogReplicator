@@ -49,6 +49,7 @@ The runtime may expand buffers up to `read-buffer-max-mb` when needed.
 |`swap-mb`
 |_integer_, min: 0, max: `max-mb`, default: floor(`max-mb * 3 / 4`)
 |Threshold (megabytes) of resident memory usage that triggers swapping of transaction data to disk.
+Swapping starts earlier when the minimum buffers (`read-buffer-min-mb`, `write-buffer-min-mb`, `unswap-buffer-min-mb`) leave less than this for transactions.
 
 _IMPORTANT:_ Set to `0` to disable swapping.
 When enabled, transactions may be written to per-transaction swap files under `swap-path`.
@@ -78,6 +79,7 @@ Must be large enough to hold the largest expected LOB plus ~10% overhead; otherw
 |`write-buffer-min-mb`
 |_integer_, min: 4, max: `max-mb` - `unswap-min-mb` - `read-buffer-min-mb` - 4, default: 4
 |Minimum reserved memory for the output/write buffer (megabytes).
+Other modules leave it untouched, also when it is larger than `min-mb` and not allocated yet.
 The buffer may grow up to `write-buffer-max-mb`.
 
 |===
